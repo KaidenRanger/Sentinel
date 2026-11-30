@@ -1,6 +1,6 @@
 """
 Sentinel Security - Threat Intelligence Engine
-Version: 0.5.0
+Version: 0.6.0
 
 Integrates with the VirusTotal API v3 to retrieve existing
 URL reputation reports.
@@ -17,12 +17,32 @@ import base64
 import json
 import os
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+from urllib.request import (
+    Request,
+    HTTPRedirectHandler,
+    build_opener
+)
+
+class NoRedirectHandler(HTTPRedirectHandler):
+    """Prevent HTTP redirects during VirusTotal requests."""
+
+    def redirect_request(
+        self, req, fp, code, msg, headers, newurl
+    ):
+        return None
+
+
+def urlopen(request, timeout=10):
+    """Open a request without following HTTP redirects."""
+
+    opener = build_opener(NoRedirectHandler())
+
+    return opener.open(request, timeout=timeout)
 
 def check_url_reputation(url):
     """Retrieve an existing VirusTotal URL report."""
 
-    api_key = os.getenv("VT_API_KEY")
+    api_key = os.getenv("VT_API_KEY", "").strip()
 
     if not api_key:
         return {
@@ -52,15 +72,39 @@ def check_url_reputation(url):
             stats = data["data"]["attributes"][
                 "last_analysis_stats"
             ]
+
+            if not isinstance(stats, dict):
+                raise ValueError("Invalid analysis statistics.")
+
+            required_fields = (
+                "malicious",
+                "suspicious",
+                "harmless",
+                "undetected"
+            )
+
+            for field in required_fields:
+                value = stats.get(field)
+
+                if type(value) is not int or value < 0:
+                    raise ValueError(
+                        "Invalid VirusTotal detection count."
+                    )
+
             return {
                 "status": "success",
-                "malicious": stats.get("malicious", 0),
-                "suspicious": stats.get("suspicious", 0),
-                "harmless": stats.get("harmless", 0),
-                "undetected": stats.get("undetected", 0)
+                "malicious": stats["malicious"],
+                "suspicious": stats["suspicious"],
+                "harmless": stats["harmless"],
+                "undetected": stats["undetected"]
             }
 
     except HTTPError as error:
+        if 300 <= error.code < 400:
+            return {
+                "status": "error",
+                "message": "VirusTotal redirect blocked for security."
+            }
         message = {
             401: "Invalid or unauthorized API key.",
             403: "Access denied by VirusTotal.",
