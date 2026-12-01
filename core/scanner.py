@@ -19,13 +19,17 @@ from pathlib import Path
 def file_signature(info):
     """Return metadata used to detect file changes."""
 
-    return (
+    signature = (
         info.st_dev,
         info.st_ino,
         info.st_size,
-        info.st_mtime_ns,
-        info.st_ctime_ns
+        info.st_mtime_ns
     )
+
+    if os.name != "nt":
+        signature += (info.st_ctime_ns,)
+
+    return signature
 
 
 def calculate_file_snapshot(file_path):

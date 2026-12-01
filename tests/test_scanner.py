@@ -342,8 +342,11 @@ class TestSentinelScanner(unittest.TestCase):
                 "core.scanner.check_malware_hash",
                 side_effect=ValueError("Invalid threat database")
             ):
-                with self.assertRaises(ValueError):
-                    scan_file(path)
+                with self.assertRaisesRegex(
+                    ValueError,
+                    "Invalid threat database"
+                ):
+                     scan_file(path)
 
 
 if __name__ == "__main__":
