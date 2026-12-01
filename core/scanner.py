@@ -11,32 +11,96 @@ upload files to external services.
 
 import hashlib
 import json
+import os
+import re
 from pathlib import Path
+
+
+def file_signature(info):
+    """Return metadata used to detect file changes."""
+
+    return (
+        info.st_dev,
+        info.st_ino,
+        info.st_size,
+        info.st_mtime_ns,
+        info.st_ctime_ns
+    )
+
+
+def calculate_file_snapshot(file_path):
+    """Calculate a file hash and verify file consistency."""
+
+    path = Path(file_path)
+    sha256 = hashlib.sha256()
+
+    with open(path, "rb") as file:
+        before = os.fstat(file.fileno())
+
+        while chunk := file.read(65536):
+            sha256.update(chunk)
+
+        after = os.fstat(file.fileno())
+        current = path.stat()
+
+        if (
+            file_signature(before) != file_signature(after)
+            or file_signature(after) != file_signature(current)
+        ):
+            raise ValueError(
+                "File changed during scanning. Please try again."
+            )
+
+    return sha256.hexdigest(), after.st_size
 
 
 def calculate_sha256(file_path):
     """Calculate the SHA-256 hash of a file."""
 
-    sha256 = hashlib.sha256()
+    file_hash, _ = calculate_file_snapshot(file_path)
 
-    with open(file_path, "rb") as file:
-        while chunk := file.read(65536):
-            sha256.update(chunk)
-
-    return sha256.hexdigest()
+    return file_hash
 
 
 def check_malware_hash(file_hash):
     """Check a hash against our local threat database."""
 
-    database_path = Path(__file__).resolve().parent.parent / "data" / "hashes.json"
+    database_path = (
+        Path(__file__).resolve().parent.parent
+        / "data"
+        / "hashes.json"
+    )
 
     with open(database_path, "r", encoding="utf-8") as database:
         data = json.load(database)
 
-    malicious_hashes = data["malicious_hashes"]
+    if not isinstance(data, dict):
+        raise ValueError("Invalid threat database structure.")
 
-    return malicious_hashes.get(file_hash.lower())
+    malicious_hashes = data.get("malicious_hashes")
+
+    if not isinstance(malicious_hashes, dict):
+        raise ValueError("Invalid malicious hashes database.")
+
+    validated_hashes = {}
+
+    for stored_hash, threat_name in malicious_hashes.items():
+        if not isinstance(stored_hash, str) or not re.fullmatch(
+            r"[a-fA-F0-9]{64}", stored_hash
+        ):
+            raise ValueError("Invalid SHA-256 hash in threat database.")
+
+        if not isinstance(threat_name, str) or not threat_name.strip():
+            raise ValueError("Invalid threat name in threat database.")
+
+        normalized_hash = stored_hash.lower()
+
+        if normalized_hash in validated_hashes:
+            raise ValueError("Duplicate hash in threat database.")
+
+        validated_hashes[normalized_hash] = threat_name.strip()
+
+    return validated_hashes.get(file_hash.lower())
 
 
 def scan_file(file_path):
@@ -48,12 +112,12 @@ def scan_file(file_path):
         print("Error: File does not exist.")
         return None
 
-    file_hash = calculate_sha256(path)
+    file_hash, file_size = calculate_file_snapshot(path)
     threat = check_malware_hash(file_hash)
 
     print("\n===== SENTINEL FILE SCAN =====")
     print(f"File Name: {path.name}")
-    print(f"File Size: {path.stat().st_size} bytes")
+    print(f"File Size: {file_size} bytes")
     print(f"SHA-256: {file_hash}")
     print("==============================\n")
 
