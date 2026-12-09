@@ -85,6 +85,31 @@ def get_scan_history():
     except (json.JSONDecodeError, OSError):
         return []
 
+def get_scan_history_strict():
+    """Read scan history without hiding data access errors."""
+
+    try:
+        with HISTORY_FILE.open(
+            "r",
+            encoding="utf-8"
+        ) as file:
+            history = json.load(file)
+
+    except FileNotFoundError:
+        return []
+
+    except (OSError, UnicodeError, json.JSONDecodeError) as error:
+        raise ValueError(
+            "Scan history could not be read."
+        ) from error
+
+    if not isinstance(history, list):
+        raise ValueError(
+            "Invalid scan history format."
+        )
+
+    return history
+
 def clear_scan_history():
     """Delete all saved scan history records."""
 

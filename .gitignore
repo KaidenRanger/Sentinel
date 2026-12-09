@@ -20,6 +20,9 @@ __pycache__/
 scan_history.json
 .scan_history_*.tmp
 
+# Private exported scan reports
+/reports/
+
 
 # Sentinel Security - Git Exclusion Rules
 #

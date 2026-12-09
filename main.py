@@ -1,9 +1,9 @@
 """
 Sentinel Security - Main Application
-Version: 0.6.0
+Version: 0.7.0 (Development)
 
 File scanning, static URL analysis, VirusTotal reputation
-lookups, and local scan history.
+lookups, local scan history, and JSON report exporting.
 """
 
 from pathlib import Path
@@ -14,9 +14,12 @@ from core.url_scanner import scan_url
 from core.threat_intel import check_url_reputation
 from core.scan_history import (
     get_scan_history,
+    get_scan_history_strict,
     save_scan,
     clear_scan_history,
 )
+
+from core.reporting import export_report
 
 
 def record_scan(scan_type, target, status):
@@ -241,6 +244,53 @@ def handle_clear_history():
     except OSError:
         print("\n[ERROR] Could not clear scan history.")
 
+def handle_export_report():
+    """Export scan history after explicit user confirmation."""
+
+    print("\n===== EXPORT SCAN REPORT =====")
+
+    try:
+        history = get_scan_history_strict()
+
+        if not history:
+            print("[INFO] No scan history available to export.")
+            return
+
+        print(f"Available scan records: {len(history)}")
+
+        print(
+            "\n[PRIVACY] Exported reports may contain "
+            "sensitive file paths, URLs, and scan results."
+        )
+
+        print(
+            "Reports are unencrypted JSON files and may "
+            "be synchronized by cloud storage software."
+        )
+
+        confirmation = input(
+            "\nExport scan report? (y/n): "
+        ).strip().lower()
+
+        if confirmation not in ("y", "yes"):
+            print("\n[INFO] Report export canceled.")
+            return
+
+        destination = export_report(history)
+
+        print("\n[SUCCESS] Scan report exported.")
+        print(f"Report location: {destination}")
+        print(f"Total records exported: {len(history)}")
+
+    except FileExistsError:
+        print(
+            "\n[ERROR] Report already exists. "
+            "No existing report was overwritten."
+        )
+
+    except (OSError, ValueError, TypeError) as error:
+        print(f"\n[ERROR] Report export failed: {error}")
+
 
 def run_menu():
     """Display the main menu and process user selections."""
@@ -249,7 +299,7 @@ def run_menu():
     print("       SENTINEL SECURITY        ")
     print("================================")
     print("File and URL Threat Scanner")
-    print("Version: 0.6.0")
+    print("Version: 0.7.0 (Development)")
 
     while True:
         print("\n===== MAIN MENU =====")
@@ -257,10 +307,11 @@ def run_menu():
         print("2. Scan a URL")
         print("3. View Scan History")
         print("4. Clear Scan History")
-        print("5. Exit Sentinel")
+        print("5. Export Scan Report")
+        print("6. Exit Sentinel")
 
         choice = input(
-            "\nSelect an option (1-5): "
+            "\nSelect an option (1-6): "
         ).strip()
 
         if choice == "1":
@@ -276,12 +327,15 @@ def run_menu():
             handle_clear_history()
 
         elif choice == "5":
+            handle_export_report()
+
+        elif choice == "6":
             print("\nExiting Sentinel Security. Stay safe!")
             break
 
         else:
             print("\n[ERROR] Invalid selection.")
-            print("Please enter 1, 2, 3, 4, or 5.")
+            print("Please enter 1, 2, 3, 4, 5, or 6.")
 
 
 def main():
