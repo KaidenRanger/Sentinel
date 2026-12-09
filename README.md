@@ -1,6 +1,8 @@
 
 # Sentinel Security
 
+[![Sentinel Automated Tests](https://github.com/KaidenRanger/Sentinel/actions/workflows/tests.yml/badge.svg?branch=develop%2Fv0.7.0)](https://github.com/KaidenRanger/Sentinel/actions/workflows/tests.yml)
+
 **Version:** 0.6.0
 
 **Development Status:** Active Development
