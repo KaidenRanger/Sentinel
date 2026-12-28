@@ -19,7 +19,10 @@ from core.scan_history import (
     clear_scan_history,
 )
 
-from core.reporting import export_report
+from core.reporting import (
+    export_report,
+    generate_report
+)
 
 
 def record_scan(scan_type, target, status):
@@ -291,6 +294,106 @@ def handle_export_report():
     except (OSError, ValueError, TypeError) as error:
         print(f"\n[ERROR] Report export failed: {error}")
 
+def handle_threat_summary():
+    """Display classified security findings from scan history."""
+
+    print("\n===== SENTINEL THREAT SUMMARY =====")
+
+    try:
+        history = get_scan_history_strict()
+
+        report = generate_report(history)
+
+        scan_summary = report["summary"]
+        threat_summary = report["threat_summary"]
+
+        if scan_summary["total_scans"] == 0:
+            print("[INFO] No scan history available to analyze.")
+            return
+
+        print("\n----- SCAN OVERVIEW -----")
+
+        print(
+            f"Total scans: {scan_summary['total_scans']}"
+        )
+
+        print(
+            f"File scans: {scan_summary['file_scans']}"
+        )
+
+        print(
+            f"URL scans: {scan_summary['url_scans']}"
+        )
+
+        print("\n----- THREAT CLASSIFICATIONS -----")
+
+        print(
+            f"Known threats: "
+            f"{threat_summary['known_threat']}"
+        )
+
+        print(
+            f"Malicious reputation: "
+            f"{threat_summary['malicious_reputation']}"
+        )
+
+        print(
+            f"Review recommended: "
+            f"{threat_summary['review_recommended']}"
+        )
+
+        print(
+            f"No indicators detected: "
+            f"{threat_summary['no_indicators_detected']}"
+        )
+
+        print(
+            f"Inconclusive results: "
+            f"{threat_summary['inconclusive']}"
+        )
+
+        print("\n----- REPUTATION LOOKUPS -----")
+
+        print(
+            f"Completed lookups: "
+            f"{threat_summary['completed_reputation_lookups']}"
+        )
+
+        print(
+            f"Failed lookups: "
+            f"{threat_summary['failed_reputation_lookups']}"
+        )
+
+        print(
+            f"Unrecognized results: "
+            f"{threat_summary['unrecognized_reputation_results']}"
+        )
+
+        print("\n----- SECURITY NOTICE -----")
+
+        print(
+            "This summary is based on previously recorded "
+            "scan results."
+        )
+
+        print(
+            "No detected indicators does not guarantee "
+            "that a file or URL is safe."
+        )
+
+        print(
+            "Reputation lookup counts are separate "
+            "from threat classifications."
+        )
+
+        print("===================================")
+
+    except (OSError, ValueError, TypeError, KeyError) as error:
+        print(
+            f"\n[ERROR] Threat summary generation failed: "
+            f"{error}"
+        )
+
 
 def run_menu():
     """Display the main menu and process user selections."""
@@ -308,10 +411,11 @@ def run_menu():
         print("3. View Scan History")
         print("4. Clear Scan History")
         print("5. Export Scan Report")
-        print("6. Exit Sentinel")
+        print("6. View Threat Summary")
+        print("7. Exit Sentinel")
 
         choice = input(
-            "\nSelect an option (1-6): "
+            "\nSelect an option (1-7): "
         ).strip()
 
         if choice == "1":
@@ -330,12 +434,15 @@ def run_menu():
             handle_export_report()
 
         elif choice == "6":
+            handle_threat_summary()
+
+        elif choice == "7":
             print("\nExiting Sentinel Security. Stay safe!")
             break
 
         else:
             print("\n[ERROR] Invalid selection.")
-            print("Please enter 1, 2, 3, 4, 5, or 6.")
+            print("Please enter 1, 2, 3, 4, 5, 6, or 7.")
 
 
 def main():

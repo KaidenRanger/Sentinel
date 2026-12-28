@@ -1,12 +1,13 @@
 """
 Sentinel Security - Reporting Engine
-Version: 0.7.0
+Version: 0.7.0 (Development)
 
 Generates and exports structured scan reports from
 local scan history.
 
-Provides report metadata, scan summaries, record
-validation, URL privacy protection, and JSON export.
+Provides report metadata, scan summaries, threat
+classification, record validation, URL privacy
+protection, and JSON export.
 """
 
 import json
@@ -15,9 +16,13 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from core.scan_history import sanitize_url
+from core.threat_reporting import (
+    classify_scan,
+    generate_threat_summary
+)
 
 
-REPORT_VERSION = "1.0"
+REPORT_VERSION = "1.1"
 SENTINEL_VERSION = "0.7.0"
 
 REPORTS_DIRECTORY = (
@@ -68,20 +73,37 @@ def generate_report(history):
     if not isinstance(history, list):
         raise ValueError("Invalid scan history format.")
 
-    scans = [
+    validated_scans = [
         validate_scan_record(record)
         for record in history
     ]
 
     file_scans = sum(
         record["scan_type"] == "file"
-        for record in scans
+        for record in validated_scans
     )
 
     url_scans = sum(
         record["scan_type"] == "url"
-        for record in scans
+        for record in validated_scans
     )
+
+    threat_summary = generate_threat_summary(
+        validated_scans
+    )
+
+    scans = []
+
+    for record in validated_scans:
+
+        classification = classify_scan(record)
+
+        classified_record = {
+            **record,
+            **classification
+        }
+
+        scans.append(classified_record)
 
     return {
         "report_version": REPORT_VERSION,
@@ -94,6 +116,7 @@ def generate_report(history):
             "file_scans": file_scans,
             "url_scans": url_scans
         },
+        "threat_summary": threat_summary,
         "scans": scans
     }
 
@@ -138,7 +161,7 @@ def export_report(history, destination=None):
     )
 
     try:
-         with report_file as file:
+        with report_file as file:
             file.write(report_content)
 
     except (OSError, UnicodeError):

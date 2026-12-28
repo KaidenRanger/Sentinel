@@ -35,7 +35,7 @@ class TestMainMenu(unittest.TestCase):
         """Canceling deletion must preserve scan history."""
 
         with patch("main.clear_scan_history") as mock_clear:
-            output = self.run_application(["4", "NO", "6"])
+            output = self.run_application(["4", "NO", "7"])
 
         mock_clear.assert_not_called()
         self.assertIn("History deletion canceled", output)
@@ -47,7 +47,7 @@ class TestMainMenu(unittest.TestCase):
             "main.clear_scan_history",
             return_value=True
         ) as mock_clear:
-            output = self.run_application(["4", "YES", "6"])
+            output = self.run_application(["4", "YES", "7"])
 
         mock_clear.assert_called_once()
         self.assertIn("Scan history cleared", output)
@@ -59,7 +59,7 @@ class TestMainMenu(unittest.TestCase):
             "main.clear_scan_history",
             return_value=False
         ) as mock_clear:
-            output = self.run_application(["4", "YES", "6"])
+            output = self.run_application(["4", "YES", "7"])
 
         mock_clear.assert_called_once()
         self.assertIn("Could not clear scan history", output)
@@ -67,7 +67,7 @@ class TestMainMenu(unittest.TestCase):
     def test_invalid_menu_selection(self):
         """Reject invalid menu selections."""
 
-        output = self.run_application(["9", "6"])
+        output = self.run_application(["9", "7"])
 
         self.assertIn("Invalid selection", output)
         self.assertIn("Exiting Sentinel Security", output)
@@ -93,7 +93,7 @@ class TestMainMenu(unittest.TestCase):
 
         with patch("main.scan_file") as mock_scan:
             with patch("main.save_scan") as mock_save:
-                self.run_application(["1", "back", "6"])
+                self.run_application(["1", "back", "7"])
 
         mock_scan.assert_not_called()
         mock_save.assert_not_called()
@@ -116,7 +116,7 @@ class TestMainMenu(unittest.TestCase):
             ) as mock_scan:
                 with patch("main.save_scan") as mock_save:
                     output = self.run_application([
-                        "1", str(path), "6"
+                        "1", str(path), "7"
                     ])
 
             mock_scan.assert_called_once_with(str(path))
@@ -142,7 +142,7 @@ class TestMainMenu(unittest.TestCase):
             ):
                 with patch("main.save_scan") as mock_save:
                     output = self.run_application([
-                        "1", str(path), "6"
+                        "1", str(path), "7"
                     ])
 
         mock_save.assert_not_called()
@@ -157,7 +157,7 @@ class TestMainMenu(unittest.TestCase):
                 "main.check_url_reputation"
             ) as mock_lookup:
                 with patch("main.save_scan") as mock_save:
-                    self.run_application(["2", "back", "6"])
+                    self.run_application(["2", "back", "7"])
 
         mock_scan.assert_not_called()
         mock_lookup.assert_not_called()
@@ -177,7 +177,7 @@ class TestMainMenu(unittest.TestCase):
                     "https://example.com\n"
                 ):
                     with self.subTest(url=repr(url)):
-                        self.run_application(["2", url, "6"])
+                        self.run_application(["2", url, "7"])
 
         mock_lookup.assert_not_called()
         mock_save.assert_not_called()
@@ -193,7 +193,7 @@ class TestMainMenu(unittest.TestCase):
                     "2",
                     "https://example.com",
                     "n",
-                    "6"
+                    "7"
                 ])
 
         mock_lookup.assert_not_called()
@@ -227,7 +227,7 @@ class TestMainMenu(unittest.TestCase):
                     "2",
                     "https://example.com",
                     "yes",
-                    "6"
+                    "7"
                 ])
 
         mock_lookup.assert_called_once_with(
@@ -263,7 +263,7 @@ class TestMainMenu(unittest.TestCase):
                     "2",
                     "https://example.com",
                     "y",
-                    "6"
+                    "7"
                 ])
 
         mock_save.assert_called_once_with(
@@ -287,7 +287,7 @@ class TestMainMenu(unittest.TestCase):
                     "2",
                     "https://example.com",
                     "y",
-                    "6"
+                    "7"
                 ])
 
         mock_save.assert_called_once_with(
@@ -318,7 +318,7 @@ class TestMainMenu(unittest.TestCase):
             "main.get_scan_history",
             return_value=fake_history
         ):
-            output = self.run_application(["3", "6"])
+            output = self.run_application(["3", "7"])
 
         self.assertIn("Skipping invalid scan record #1", output)
         self.assertIn("Skipping invalid scan record #2", output)
@@ -340,13 +340,12 @@ class TestMainMenu(unittest.TestCase):
                     "2",
                     "https://example.com",
                     "n",
-                    "6"
+                    "7"
                 ])
 
         mock_lookup.assert_not_called()
         self.assertIn("Could not save history", output)
         self.assertIn("Exiting Sentinel Security", output)
-
 
     def sample_export_history(self):
         """Return fictional history for report integration tests."""
@@ -361,17 +360,18 @@ class TestMainMenu(unittest.TestCase):
         ]
 
     def test_exit_menu_option(self):
-        """Option 6 exits without reading history or exporting."""
+        """Option 7 exits without reading history or exporting."""
 
         with patch("main.get_scan_history_strict") as mock_read:
             with patch("main.export_report") as mock_export:
-                output = self.run_application(["6"])
+                output = self.run_application(["7"])
 
         mock_read.assert_not_called()
         mock_export.assert_not_called()
         self.assertIn("Exiting Sentinel Security", output)
         self.assertIn("5. Export Scan Report", output)
-        self.assertIn("6. Exit Sentinel", output)
+        self.assertIn("6. View Threat Summary", output)
+        self.assertIn("7. Exit Sentinel", output)
 
     def test_report_export_confirmed(self):
         """Export real JSON to a temporary directory after consent."""
@@ -395,7 +395,7 @@ class TestMainMenu(unittest.TestCase):
                                 with patch("main.clear_scan_history") as mock_clear:
                                     with patch("main.check_url_reputation") as mock_lookup:
                                         output = self.run_application([
-                                            "5", confirmation, "6"
+                                            "5", confirmation, "7"
                                         ])
 
                     mock_read.assert_called_once_with()
@@ -415,13 +415,16 @@ class TestMainMenu(unittest.TestCase):
                         "file_scans": 0,
                         "url_scans": 1
                     })
+
                     self.assertEqual(
                         report["scans"][0]["target"],
                         "https://example.com/login"
                     )
+
                     self.assertEqual(
                         history, self.sample_export_history()
                     )
+
                     self.assertIn(str(files[0]), output)
 
                 self.assertIn("[PRIVACY]", output)
@@ -441,7 +444,7 @@ class TestMainMenu(unittest.TestCase):
                 ):
                     with patch("main.export_report") as mock_export:
                         output = self.run_application([
-                            "5", confirmation, "6"
+                            "5", confirmation, "7"
                         ])
 
                 mock_export.assert_not_called()
@@ -456,7 +459,7 @@ class TestMainMenu(unittest.TestCase):
             "main.get_scan_history_strict", return_value=[]
         ):
             with patch("main.export_report") as mock_export:
-                output = self.run_application(["5", "6"])
+                output = self.run_application(["5", "7"])
 
         mock_export.assert_not_called()
         self.assertIn("No scan history available to export", output)
@@ -474,7 +477,7 @@ class TestMainMenu(unittest.TestCase):
                     "main.get_scan_history_strict", side_effect=error
                 ):
                     with patch("main.export_report") as mock_export:
-                        output = self.run_application(["5", "6"])
+                        output = self.run_application(["5", "7"])
 
                 mock_export.assert_not_called()
                 self.assertIn("Report export failed", output)
@@ -491,7 +494,7 @@ class TestMainMenu(unittest.TestCase):
                 "main.get_scan_history_strict", return_value=[None]
             ):
                 with patch("core.reporting.REPORTS_DIRECTORY", reports):
-                    output = self.run_application(["5", "y", "6"])
+                    output = self.run_application(["5", "y", "7"])
 
             self.assertFalse(reports.exists())
 
@@ -510,7 +513,7 @@ class TestMainMenu(unittest.TestCase):
             with patch(
                 "main.export_report", side_effect=FileExistsError
             ) as mock_export:
-                output = self.run_application(["5", "y", "6"])
+                output = self.run_application(["5", "y", "7"])
 
         mock_export.assert_called_once_with(self.sample_export_history())
         self.assertIn("No existing report was overwritten", output)
@@ -527,7 +530,7 @@ class TestMainMenu(unittest.TestCase):
             with patch(
                 "main.export_report", side_effect=OSError("Disk unavailable")
             ) as mock_export:
-                output = self.run_application(["5", "y", "6"])
+                output = self.run_application(["5", "y", "7"])
 
         mock_export.assert_called_once_with(self.sample_export_history())
         self.assertIn("Report export failed: Disk unavailable", output)

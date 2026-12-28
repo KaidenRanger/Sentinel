@@ -1,9 +1,9 @@
 """
 Sentinel Security - Reporting Engine Tests
-Version: 0.7.0
+Version: 0.7.0 (Development)
 
-Automated tests for report generation, scan record
-validation, report summaries, and privacy protection.
+Automated tests for report generation, record validation,
+privacy protection, JSON export, and threat reporting.
 """
 
 import json
@@ -47,7 +47,7 @@ class TestReporting(unittest.TestCase):
 
         report = generate_report(self.history)
 
-        self.assertEqual(report["report_version"], "1.0")
+        self.assertEqual(report["report_version"], "1.1")
         self.assertEqual(report["sentinel_version"], "0.7.0")
 
     def test_report_timestamp(self):
@@ -76,11 +76,24 @@ class TestReporting(unittest.TestCase):
         )
 
     def test_report_scan_records(self):
-        """Verify that scan records are included correctly."""
+        """Verify that classified scan records are included."""
 
         report = generate_report(self.history)
 
-        self.assertEqual(report["scans"], self.history)
+        expected_scans = [
+            {
+                **self.history[0],
+                "classification": "known_threat",
+                "reputation_lookup": "not_applicable"
+            },
+            {
+                **self.history[1],
+                "classification": "no_indicators_detected",
+                "reputation_lookup": "not_recorded"
+            }
+        ]
+
+        self.assertEqual(report["scans"], expected_scans)
 
     def test_empty_history(self):
         """Allow report generation from empty history."""
@@ -218,6 +231,7 @@ class TestReporting(unittest.TestCase):
             report["scans"][0]
         )
 
+
 class TestReportExport(unittest.TestCase):
 
     def setUp(self):
@@ -248,6 +262,11 @@ class TestReportExport(unittest.TestCase):
 
         destination = self.directory / "report.json"
 
+        self.assertFalse(
+            destination.exists(),
+            "Report already exists before export."
+        )
+
         result = export_report(
             self.history,
             destination
@@ -263,7 +282,21 @@ class TestReportExport(unittest.TestCase):
             report = json.load(file)
 
         self.assertEqual(report["summary"]["total_scans"], 2)
-        self.assertEqual(report["scans"], self.history)
+
+        expected_scans = [
+            {
+                **self.history[0],
+                "classification": "known_threat",
+                "reputation_lookup": "not_applicable"
+            },
+            {
+                **self.history[1],
+                "classification": "no_indicators_detected",
+                "reputation_lookup": "not_recorded"
+            }
+        ]
+
+        self.assertEqual(report["scans"], expected_scans)
 
     def test_export_default_destination(self):
         """Verify automatic directory and filename creation."""
@@ -426,6 +459,229 @@ class TestReportExport(unittest.TestCase):
                 export_report(self.history, destination)
 
         self.assertFalse(destination.exists())
+
+
+class TestThreatReportIntegration(unittest.TestCase):
+
+    def make_record(self, scan_type, status):
+        """Create fictional scan records for integration testing."""
+
+        return {
+            "timestamp": "2026-12-11T11:00:00-05:00",
+            "scan_type": scan_type,
+            "target": (
+                "test.txt"
+                if scan_type == "file"
+                else "https://example.com"
+            ),
+            "status": status
+        }
+
+    def make_history(self):
+        """Create history containing different security findings."""
+
+        return [
+            self.make_record(
+                "file",
+                "THREAT DETECTED (TEST_THREAT)"
+            ),
+            self.make_record(
+                "file",
+                "No known threats detected"
+            ),
+            self.make_record(
+                "url",
+                "No suspicious URL indicators detected"
+                " | VirusTotal: malicious=5, "
+                "suspicious=1, harmless=60, undetected=4"
+            ),
+            self.make_record(
+                "url",
+                "No suspicious URL indicators detected"
+                " | VirusTotal: malicious=0, "
+                "suspicious=3, harmless=60, undetected=4"
+            ),
+            self.make_record(
+                "url",
+                "REVIEW RECOMMENDED"
+                " | Warnings: URL does not use HTTPS"
+                " | VirusTotal lookup: error"
+            ),
+            self.make_record(
+                "url",
+                "No suspicious URL indicators detected"
+                " | VirusTotal lookup: error"
+            ),
+            self.make_record(
+                "url",
+                "Static URL analysis completed; "
+                "review console warnings"
+            ),
+            self.make_record(
+                "url",
+                "No suspicious URL indicators detected"
+                " | VirusTotal: invalid statistics"
+            )
+        ]
+
+    def test_integrated_threat_summary(self):
+        """Verify threat statistics in generated reports."""
+
+        history = self.make_history()
+
+        report = generate_report(history)
+
+        self.assertEqual(
+            report["summary"],
+            {
+                "total_scans": 8,
+                "file_scans": 2,
+                "url_scans": 6
+            }
+        )
+
+        self.assertEqual(
+            report["threat_summary"],
+            {
+                "known_threat": 1,
+                "malicious_reputation": 1,
+                "review_recommended": 2,
+                "no_indicators_detected": 1,
+                "inconclusive": 3,
+                "total_scans": 8,
+                "failed_reputation_lookups": 2,
+                "completed_reputation_lookups": 2,
+                "unrecognized_reputation_results": 1
+            }
+        )
+
+    def test_integrated_scan_classifications(self):
+        """Verify individual classifications and lookup statuses."""
+
+        report = generate_report(self.make_history())
+
+        expected_results = [
+            ("known_threat", "not_applicable"),
+            ("no_indicators_detected", "not_applicable"),
+            ("malicious_reputation", "reported"),
+            ("review_recommended", "reported"),
+            ("review_recommended", "failed"),
+            ("inconclusive", "failed"),
+            ("inconclusive", "not_recorded"),
+            ("inconclusive", "unrecognized")
+        ]
+
+        actual_results = [
+            (
+                record["classification"],
+                record["reputation_lookup"]
+            )
+            for record in report["scans"]
+        ]
+
+        self.assertEqual(actual_results, expected_results)
+
+    def test_integrated_empty_threat_summary(self):
+        """Verify zero threat counts for empty history."""
+
+        report = generate_report([])
+
+        self.assertEqual(
+            report["threat_summary"],
+            {
+                "known_threat": 0,
+                "malicious_reputation": 0,
+                "review_recommended": 0,
+                "no_indicators_detected": 0,
+                "inconclusive": 0,
+                "total_scans": 0,
+                "failed_reputation_lookups": 0,
+                "completed_reputation_lookups": 0,
+                "unrecognized_reputation_results": 0
+            }
+        )
+
+        self.assertEqual(report["scans"], [])
+
+    def test_existing_classification_fields_ignored(self):
+        """Recalculate classifications instead of trusting stored fields."""
+
+        record = self.make_record(
+            "file",
+            "THREAT DETECTED (TEST_THREAT)"
+        )
+
+        record["classification"] = "no_indicators_detected"
+        record["reputation_lookup"] = "reported"
+
+        original_record = deepcopy(record)
+
+        report = generate_report([record])
+
+        self.assertEqual(
+            report["scans"][0]["classification"],
+            "known_threat"
+        )
+
+        self.assertEqual(
+            report["scans"][0]["reputation_lookup"],
+            "not_applicable"
+        )
+
+        self.assertEqual(
+            report["threat_summary"]["known_threat"],
+            1
+        )
+
+        self.assertEqual(record, original_record)
+
+    def test_export_integrated_threat_report(self):
+        """Verify that exported JSON preserves threat findings."""
+
+        history = self.make_history()
+        original_history = deepcopy(history)
+
+        with tempfile.TemporaryDirectory() as directory:
+
+            destination = (
+                Path(directory) / "threat_report.json"
+            )
+
+            result = export_report(history, destination)
+
+            self.assertEqual(result, destination)
+
+            with destination.open(
+                "r",
+                encoding="utf-8"
+            ) as file:
+                report = json.load(file)
+
+            expected_report = generate_report(history)
+
+            self.assertEqual(report["report_version"], "1.1")
+
+            self.assertEqual(
+                report["summary"],
+                expected_report["summary"]
+            )
+
+            self.assertEqual(
+                report["threat_summary"],
+                expected_report["threat_summary"]
+            )
+
+            self.assertEqual(
+                report["scans"],
+                expected_report["scans"]
+            )
+
+            self.assertEqual(
+                len(report["scans"]),
+                report["threat_summary"]["total_scans"]
+            )
+
+        self.assertEqual(history, original_history)
 
 
 if __name__ == "__main__":
