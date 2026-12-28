@@ -23,7 +23,7 @@ jobs:
       matrix:
         os:
           - windows-latest
-          - macos-latest
+          - macos-26-intel
           - ubuntu-latest
 
     steps:
