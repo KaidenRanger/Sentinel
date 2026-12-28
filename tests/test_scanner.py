@@ -13,12 +13,16 @@ import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch, mock_open
+from contextlib import redirect_stdout
+from io import StringIO
 
 from core.scanner import (
     check_malware_hash,
     calculate_sha256,
     calculate_file_snapshot,
-    scan_file
+    scan_file,
+    load_threat_database,
+    analyze_file,
 )
 
 
@@ -346,7 +350,211 @@ class TestSentinelScanner(unittest.TestCase):
                     ValueError,
                     "Invalid threat database"
                 ):
-                     scan_file(path)
+                    scan_file(path)
+
+class TestReusableFileAnalysis(unittest.TestCase):
+    """Test reusable file analysis and database loading."""
+
+    def setUp(self):
+        """Create an isolated temporary test environment."""
+
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp_dir.cleanup)
+
+        self.directory = Path(self.temp_dir.name)
+        self.file = self.directory / "example.txt"
+
+        self.content = b"Sentinel reusable analysis test"
+        self.file.write_bytes(self.content)
+
+        self.file_hash = hashlib.sha256(
+            self.content
+        ).hexdigest()
+
+        self.database = {
+            self.file_hash: "TEST_THREAT"
+        }
+
+    def test_load_valid_database(self):
+        """Verify that a valid database loads correctly."""
+
+        fake_database = json.dumps({
+            "malicious_hashes": self.database
+        })
+
+        with patch(
+            "builtins.open",
+            mock_open(read_data=fake_database)
+        ):
+            result = load_threat_database()
+
+        self.assertEqual(result, self.database)
+
+    def test_load_empty_database(self):
+        """Allow a valid database with no threat entries."""
+
+        fake_database = json.dumps({
+            "malicious_hashes": {}
+        })
+
+        with patch(
+            "builtins.open",
+            mock_open(read_data=fake_database)
+        ):
+            result = load_threat_database()
+
+        self.assertEqual(result, {})
+
+    def test_database_normalization(self):
+        """Normalize uppercase hashes and threat name spacing."""
+
+        fake_database = json.dumps({
+            "malicious_hashes": {
+                self.file_hash.upper(): "  TEST_THREAT  "
+            }
+        })
+
+        with patch(
+            "builtins.open",
+            mock_open(read_data=fake_database)
+        ):
+            result = load_threat_database()
+
+        self.assertEqual(result, self.database)
+
+    def test_analyze_known_threat(self):
+        """Detect a known threat using a preloaded database."""
+
+        result = analyze_file(self.file, self.database)
+
+        self.assertEqual(result["threat"], "TEST_THREAT")
+        self.assertEqual(
+            result["status"],
+            "THREAT DETECTED (TEST_THREAT)"
+        )
+
+    def test_analyze_unknown_file(self):
+        """Handle a file without a matching threat hash."""
+
+        result = analyze_file(self.file, {})
+
+        self.assertIsNone(result["threat"])
+        self.assertEqual(
+            result["status"],
+            "No known threats detected"
+        )
+
+    def test_analysis_metadata(self):
+        """Verify file analysis metadata."""
+
+        result = analyze_file(self.file, self.database)
+
+        self.assertEqual(result["file_name"], self.file.name)
+        self.assertEqual(result["file_path"], str(self.file))
+        self.assertEqual(result["file_size"], len(self.content))
+        self.assertEqual(result["sha256"], self.file_hash)
+
+    def test_analysis_is_silent(self):
+        """Ensure reusable analysis produces no console output."""
+
+        output = StringIO()
+
+        with redirect_stdout(output):
+            analyze_file(self.file, self.database)
+
+        self.assertEqual(output.getvalue(), "")
+
+    def test_analysis_missing_file(self):
+        """Reject files that no longer exist."""
+
+        missing = self.directory / "missing.txt"
+
+        with self.assertRaises(FileNotFoundError):
+            analyze_file(missing, self.database)
+
+    def test_analysis_directory_rejected(self):
+        """Reject directories supplied for file analysis."""
+
+        with self.assertRaises(ValueError):
+            analyze_file(self.directory, self.database)
+
+    def test_analysis_invalid_database_type(self):
+        """Reject unsupported database types."""
+
+        for value in (None, [], "invalid", 123, True):
+            with self.subTest(value=value):
+                with self.assertRaises(TypeError):
+                    analyze_file(self.file, value)
+
+    def test_analysis_database_preserved(self):
+        """Ensure analysis does not modify the database."""
+
+        original_database = self.database.copy()
+
+        analyze_file(self.file, self.database)
+
+        self.assertEqual(self.database, original_database)
+
+    def test_analysis_database_reuse(self):
+        """Verify that analysis reuses the supplied database."""
+
+        with patch(
+            "core.scanner.load_threat_database"
+        ) as mock_load:
+            for _ in range(10):
+                result = analyze_file(
+                    self.file,
+                    self.database
+                )
+
+                self.assertEqual(
+                    result["threat"],
+                    "TEST_THREAT"
+                )
+
+        mock_load.assert_not_called()
+
+    def test_analysis_symlink_rejected(self):
+        """Reject symbolic links before hashing."""
+
+        with patch.object(
+            Path,
+            "is_symlink",
+            return_value=True
+        ):
+            with self.assertRaises(ValueError):
+                analyze_file(self.file, self.database)
+
+    def test_analysis_junction_rejected(self):
+        """Reject Windows junctions before hashing."""
+
+        with patch.object(
+            Path,
+            "is_junction",
+            return_value=True
+        ):
+            with self.assertRaises(ValueError):
+                analyze_file(self.file, self.database)
+
+    def test_analysis_permission_failure(self):
+        """Propagate file access permission failures."""
+
+        with patch(
+            "core.scanner.calculate_file_snapshot",
+            side_effect=PermissionError("Access denied")
+        ):
+            with self.assertRaises(PermissionError):
+                analyze_file(self.file, self.database)
+
+    def test_analysis_file_changed(self):
+        """Reject files modified during analysis."""
+
+        with patch(
+            "core.scanner.calculate_file_snapshot",
+            side_effect=ValueError("File changed during scanning.")
+        ):
+            with self.assertRaises(ValueError):
+                analyze_file(self.file, self.database)
 
 
 if __name__ == "__main__":

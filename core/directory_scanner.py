@@ -10,7 +10,10 @@ and junction exclusion, and filesystem error tracking.
 """
 
 import stat
+import time
 from pathlib import Path
+
+from core.scanner import analyze_file, load_threat_database
 
 
 def discover_files(
@@ -129,3 +132,96 @@ def discover_files(
         }
 
     return discovered_files
+
+def scan_directory(directory_path, recursive=False):
+    """Scan eligible files within a directory for known threats."""
+
+    start_time = time.perf_counter()
+
+    discovery = discover_files(
+        directory_path,
+        recursive=recursive,
+        return_details=True
+    )
+
+    # Load and validate the database once per directory scan.
+    database = load_threat_database()
+
+    results = []
+    threats = []
+    scan_errors = []
+
+    total_bytes = 0
+
+    for file_path in discovery["files"]:
+        try:
+            result = analyze_file(file_path, database)
+
+        except (OSError, ValueError) as error:
+            scan_errors.append({
+                "path": str(file_path),
+                "error": type(error).__name__,
+                "message": str(error)
+            })
+            continue
+
+        results.append(result)
+        total_bytes += result["file_size"]
+
+        if result["threat"] is not None:
+            threats.append(result)
+
+    duration = time.perf_counter() - start_time
+
+    total_scanned = len(results)
+    total_threats = len(threats)
+    total_failed = len(scan_errors)
+
+    total_errors = (
+        discovery["total_errors"] + total_failed
+    )
+
+    # Determine the overall directory scan status.
+    if total_threats > 0:
+        status = "THREATS DETECTED"
+
+    elif total_errors > 0:
+        status = "SCAN INCOMPLETE"
+
+    elif discovery["total_skipped"] > 0:
+        status = "SCAN COMPLETED WITH EXCLUSIONS"
+
+    elif total_scanned == 0:
+        status = "NO FILES FOUND"
+
+    else:
+        status = "No known threats detected"
+
+    return {
+        "directory": discovery["directory"],
+        "recursive": recursive,
+        "status": status,
+        "scan_complete": (
+            total_errors == 0
+            and discovery["total_skipped"] == 0
+        ),
+        "summary": {
+            "total_discovered": discovery["total_files"],
+            "total_scanned": total_scanned,
+            "total_threats": total_threats,
+            "total_no_known_threats": (
+                total_scanned - total_threats
+            ),
+            "total_failed": total_failed,
+            "total_skipped": discovery["total_skipped"],
+            "total_discovery_errors": discovery["total_errors"],
+            "total_errors": total_errors,
+            "total_bytes_scanned": total_bytes,
+            "duration_seconds": round(duration, 6)
+        },
+        "results": results,
+        "threats": threats,
+        "skipped": discovery["skipped"],
+        "discovery_errors": discovery["errors"],
+        "scan_errors": scan_errors
+    }

@@ -1,9 +1,12 @@
 """
 Sentinel Security - File Scanning Engine
-Version: 0.6.0
+Version: 0.7.0
 
 Calculates SHA-256 file hashes and compares them against
-a local JSON database of known threat hashes.
+a validated local JSON database of known threat hashes.
+
+Supports standalone file scanning and reusable file
+analysis for directory scanning.
 
 This module performs local file analysis and does not
 upload files to external services.
@@ -66,8 +69,8 @@ def calculate_sha256(file_path):
     return file_hash
 
 
-def check_malware_hash(file_hash):
-    """Check a hash against our local threat database."""
+def load_threat_database():
+    """Load, validate, and normalize the local threat database."""
 
     database_path = (
         Path(__file__).resolve().parent.parent
@@ -92,10 +95,14 @@ def check_malware_hash(file_hash):
         if not isinstance(stored_hash, str) or not re.fullmatch(
             r"[a-fA-F0-9]{64}", stored_hash
         ):
-            raise ValueError("Invalid SHA-256 hash in threat database.")
+            raise ValueError(
+                "Invalid SHA-256 hash in threat database."
+            )
 
         if not isinstance(threat_name, str) or not threat_name.strip():
-            raise ValueError("Invalid threat name in threat database.")
+            raise ValueError(
+                "Invalid threat name in threat database."
+            )
 
         normalized_hash = stored_hash.lower()
 
@@ -104,11 +111,59 @@ def check_malware_hash(file_hash):
 
         validated_hashes[normalized_hash] = threat_name.strip()
 
-    return validated_hashes.get(file_hash.lower())
+    return validated_hashes
+
+
+def check_malware_hash(file_hash):
+    """Check a hash against the local threat database."""
+
+    database = load_threat_database()
+
+    return database.get(file_hash.lower())
+
+
+def analyze_file(file_path, database):
+    """Analyze a regular file using a prevalidated threat database."""
+
+    path = Path(file_path)
+
+    if not isinstance(database, dict):
+        raise TypeError("Threat database must be a dictionary.")
+
+    if path.is_symlink() or path.is_junction():
+        raise ValueError("Symbolic links and junctions are excluded.")
+
+    info = path.lstat()
+
+    if not path.is_file():
+        raise ValueError("The specified path is not a regular file.")
+
+    file_hash, file_size = calculate_file_snapshot(path)
+
+    if file_signature(info) != file_signature(path.lstat()):
+        raise ValueError(
+            "File changed during scanning. Please try again."
+        )
+
+    threat = database.get(file_hash)
+
+    if threat:
+        status = f"THREAT DETECTED ({threat})"
+    else:
+        status = "No known threats detected"
+
+    return {
+        "file_name": path.name,
+        "file_path": str(path),
+        "file_size": file_size,
+        "sha256": file_hash,
+        "threat": threat,
+        "status": status
+    }
 
 
 def scan_file(file_path):
-    """Scan a file and return its results."""
+    """Perform a standalone file scan and display its results."""
 
     path = Path(file_path)
 
